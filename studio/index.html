@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SX-4 Studio — sound effects from plain words</title>
+<style>
+  :root { color-scheme: dark; --bg:#101216; --card:#1a1d24; --line:#2a2e39; --text:#e8eaf0; --muted:#9aa1b1; --accent:#ffb454; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:28px 24px 8px; max-width:1080px; margin:auto; }
+  h1 { margin:0; font-size:28px; letter-spacing:.5px; } h1 span { color:var(--accent); }
+  p.sub { color:var(--muted); margin:6px 0 18px; }
+  .controls { display:flex; gap:12px; flex-wrap:wrap; align-items:end; }
+  label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted); }
+  input[type=search] { min-width:min(420px,80vw); }
+  input, select { background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:9px 11px; font:inherit; }
+  main { max-width:1080px; margin:auto; padding:18px 24px 40px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .card h3 { margin:0 0 2px; font-size:16px; }
+  .meta { color:var(--muted); font-size:12px; margin-bottom:8px; }
+  .desc { color:var(--muted); font-size:13px; min-height:38px; }
+  canvas { width:100%; height:44px; display:block; margin:8px 0; background:#12141a; border-radius:6px; }
+  .row { display:flex; gap:8px; }
+  button, a.btn { background:var(--accent); color:#1a1206; border:0; border-radius:8px; padding:8px 14px; font:inherit; font-weight:600; cursor:pointer; text-decoration:none; }
+  a.btn { background:transparent; color:var(--accent); border:1px solid var(--accent); }
+  .stats { font-size:12px; color:var(--muted); margin-top:8px; min-height:16px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>SX-4 <span>Studio</span></h1>
+  <p class="sub">Sound effects from plain words, rendered in code. Preview, tweak the seed and pitch, download the WAV.</p>
+  <div class="controls">
+    <label>Search in plain words
+      <input type="search" id="q" placeholder="soft success chime, coin, rain...">
+    </label>
+    <label>Category
+      <select id="cat"><option value="">all</option><option>ui</option><option>game</option><option>foley</option><option>ambience</option><option>chip</option></select>
+    </label>
+    <label>Seed <input type="number" id="seed" value="1" min="1" style="width:80px"></label>
+    <label>Pitch <input type="range" id="pitch" min="0.5" max="2" step="0.05" value="1"></label>
+  </div>
+</header>
+<main><div class="grid" id="grid"></div></main>
+<script>
+const grid = document.getElementById('grid');
+const params = () => `seed=${document.getElementById('seed').value || 1}&pitch=${document.getElementById('pitch').value}`;
+async function load() {
+  const q = document.getElementById('q').value.trim();
+  const cat = document.getElementById('cat').value;
+  const rows = await (await fetch('/api/catalog' + (q ? '?q=' + encodeURIComponent(q) : ''))).json();
+  grid.innerHTML = '';
+  for (const d of rows.filter(r => !cat || r.cat === cat)) {
+    const card = document.createElement('div'); card.className = 'card';
+    card.innerHTML = `<h3>${d.name}</h3><div class="meta">${d.id} · ${d.cat} · ${d.duration}s</div>
+      <div class="desc">${d.desc}</div><canvas width="440" height="88"></canvas>
+      <div class="row"><button>Play</button><a class="btn" download="${d.id}.wav">Download WAV</a></div>
+      <div class="stats"></div>`;
+    const url = () => `/api/render?id=${d.id}&${params()}`;
+    const link = card.querySelector('a'); link.href = url();
+    card.querySelector('button').onclick = async () => {
+      link.href = url();
+      const blob = await (await fetch(url())).blob();
+      new Audio(URL.createObjectURL(blob)).play();
+      draw(card.querySelector('canvas'), await blob.arrayBuffer());
+      const info = await (await fetch(`/api/info?id=${d.id}&${params()}`)).json();
+      card.querySelector('.stats').textContent =
+        `${info.durationSec}s · peak ${info.peak} · RMS ${info.rms} · dominant ${info.dominantHz} Hz`;
+    };
+    grid.appendChild(card);
+  }
+  if (!grid.children.length) grid.innerHTML = '<p>No match. Try: success, coin, doorbell, rain, laser.</p>';
+}
+function draw(canvas, buf) {
+  const view = new DataView(buf), n = (buf.byteLength - 44) / 2;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = '#ffb454';
+  const per = Math.max(1, Math.floor(n / canvas.width));
+  for (let x = 0; x < canvas.width; x++) {
+    let peak = 0;
+    for (let i = 0; i < per; i++) {
+      const idx = 44 + (x * per + i) * 2;
+      if (idx + 1 < buf.byteLength) peak = Math.max(peak, Math.abs(view.getInt16(idx, true)) / 32768);
+    }
+    const h = Math.max(2, peak * canvas.height);
+    ctx.fillRect(x, (canvas.height - h) / 2, 1, h);
+  }
+}
+let timer;
+for (const id of ['q', 'cat', 'seed', 'pitch']) {
+  document.getElementById(id).addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(load, 200); });
+}
+load();
+</script>
+</body>
+</html>
