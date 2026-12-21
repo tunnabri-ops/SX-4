@@ -1,0 +1,4 @@
+node_modules/
+*.wav
+sx4-kit/
+.DS_Store
